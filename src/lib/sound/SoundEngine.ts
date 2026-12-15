@@ -43,7 +43,7 @@ export class SoundEngine {
   private previousSession: { session: BrowserAudioSession; type: string } | null = null
 
   private samples?: typeof import('./cue-samples.json')
-  private loadingSamples?: Promise<void>
+  private sampleReadiness?: Promise<void>
   private enabled = true
   private volume = 0.7
 
@@ -81,15 +81,7 @@ export class SoundEngine {
       osc.start(startTime)
       osc.stop(startTime + 0.01)
 
-      if (loading && !this.samples) {
-        await new Promise<void>((resolve) => {
-          const timeout = setTimeout(resolve, 250)
-          void loading.then(() => {
-            clearTimeout(timeout)
-            resolve()
-          })
-        })
-      }
+      if (loading) await loading
       return ctx.state === AudioContextState.Running
     } catch {
       return false
@@ -98,14 +90,21 @@ export class SoundEngine {
 
   private preloadSamples() {
     if (this.samples || !this.isSupported()) return
-    this.loadingSamples ??= import('./cue-samples.json')
-      .then(({ default: samples }) => {
-        this.samples = samples
-      })
-      .catch(() => {
-        this.loadingSamples = undefined
-      })
-    return this.loadingSamples
+    this.sampleReadiness ??= new Promise<void>((resolve) => {
+      const timeout = setTimeout(resolve, 250)
+      void import('./cue-samples.json')
+        .then(({ default: samples }) => {
+          this.samples = samples
+        })
+        .catch(() => {
+          this.sampleReadiness = undefined
+        })
+        .finally(() => {
+          clearTimeout(timeout)
+          resolve()
+        })
+    })
+    return this.sampleReadiness
   }
 
   public setEnabled(enabled: boolean): void {

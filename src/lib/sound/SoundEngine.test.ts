@@ -71,6 +71,9 @@ it.each(['loaded', 'stalled'])('bounds the first start wait for a %s sample impo
     else load.resolve(await vi.importActual<typeof import('./cue-samples.json')>('./cue-samples.json'))
     await init
     expect(ready).toHaveBeenCalledWith(true)
+    void engine.init().then(ready)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ready).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(0)
   } finally {
     load.resolve(await vi.importActual<typeof import('./cue-samples.json')>('./cue-samples.json'))
