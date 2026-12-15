@@ -2,18 +2,16 @@ import type { TimerOptions } from './types'
 
 import { TimerState } from '@/lib/enums'
 
-import { cancelAnimationFrame, requestAnimationFrame } from './requestAnimationFramePolyfill'
+import { TickScheduler } from './TickScheduler'
 
 export class Timer {
   private time: number
   private state: TimerState = TimerState.Idle
-  private animationFrameId: number | null = null
+  private readonly scheduler = new TickScheduler(() => this.updateTime())
   private endsAt = 0
-  private lastUpdateTime: number = 0
   private totalElapsedTime: number = 0
   private options?: TimerOptions
   private readonly debug: boolean = false
-  private readonly updateInterval: number = 100 // Update UI every 100ms
 
   // Enhanced pause tracking
   private pauseDurations: number[] = []
@@ -52,16 +50,10 @@ export class Timer {
     return true
   }
 
-  private updateTime(timestamp: number) {
+  private updateTime() {
     if (this.state !== TimerState.Running || !this.syncTime()) return
-
-    // Only call onTick every updateInterval ms to reduce re-renders
-    if (timestamp - this.lastUpdateTime >= this.updateInterval) {
-      this.options?.onTick?.(this.time, this.totalElapsedTime)
-      this.lastUpdateTime = timestamp
-    }
-
-    this.animationFrameId = requestAnimationFrame((ts) => this.updateTime(ts))
+    this.scheduler.schedule(this.endsAt)
+    this.options?.onTick?.(this.time, this.totalElapsedTime)
   }
 
   public getEndTime() {
@@ -85,13 +77,12 @@ export class Timer {
 
     const now = Date.now()
     this.endsAt = (startsAt ?? now) + this.time
-    this.lastUpdateTime = performance.now() - Math.max(0, now - (startsAt ?? now))
     this.state = TimerState.Running
     this.log('State changed to Running, time: ' + this.time + 'ms')
     if (startsAt === undefined) this.options?.onStateChange?.(this.state, this.totalElapsedTime)
     else this.options?.onStateChange?.(this.state, this.totalElapsedTime, startsAt)
 
-    this.animationFrameId = requestAnimationFrame((ts) => this.updateTime(ts))
+    this.scheduler.schedule(Math.min(this.endsAt, (startsAt ?? now) + 100))
   }
 
   public pause() {
@@ -138,7 +129,7 @@ export class Timer {
   }
 
   public getTime(): number {
-    if (this.state === TimerState.Running && this.animationFrameId !== null) {
+    if (this.state === TimerState.Running && this.scheduler.active) {
       return Math.max(0, Math.min(this.time, this.endsAt - Date.now()))
     }
     return this.time
@@ -153,7 +144,10 @@ export class Timer {
   }
 
   public setTime(newTime: number) {
-    if (this.state === TimerState.Running) this.endsAt = Date.now() + newTime
+    if (this.state === TimerState.Running) {
+      this.endsAt = Date.now() + newTime
+      this.scheduler.schedule(this.endsAt)
+    }
     this.time = newTime
   }
 
@@ -230,9 +224,6 @@ export class Timer {
   }
 
   private cleanup() {
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId)
-      this.animationFrameId = null
-    }
+    this.scheduler.cancel()
   }
 }

@@ -1,5 +1,5 @@
 import { renderHook } from '@/testing/utils'
-import { act } from '@testing-library/react'
+import { act, cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useWorkoutClock } from './useWorkoutClock'
@@ -9,6 +9,7 @@ describe('workout clock', () => {
     vi.useFakeTimers()
   })
   afterEach(() => {
+    cleanup()
     vi.restoreAllMocks()
     vi.useRealTimers()
   })
@@ -40,10 +41,37 @@ describe('workout clock', () => {
     act(() => result.current.setRunning(true))
     act(() => {
       vi.setSystemTime(Date.now() + 9900)
+      document.dispatchEvent(new Event('visibilitychange'))
       vi.advanceTimersByTime(100)
     })
     expect(result.current.elapsedMs).toBe(11000)
     expect(result.current.promptOpen).toBe(true)
+  })
+
+  it('updates at whole seconds and preserves fractional time across pauses', () => {
+    const { result } = renderHook(() => useWorkoutClock(1))
+    act(() => result.current.setRunning(true))
+    advance(750)
+    expect(result.current.elapsedMs).toBe(0)
+    act(() => result.current.setRunning(false))
+    expect(result.current.elapsedMs).toBe(750)
+    advance(5000)
+    act(() => result.current.setRunning(true))
+    advance(249)
+    expect(result.current.promptOpen).toBe(false)
+    advance(1)
+    expect(result.current.promptOpen).toBe(true)
+  })
+
+  it('cancels the next tick and stops listening for visibility changes on unmount', () => {
+    const { result, unmount } = renderHook(() => useWorkoutClock(3))
+    const initial = vi.getTimerCount()
+    act(() => result.current.setRunning(true))
+    advance(1100)
+    expect(vi.getTimerCount()).toBe(initial + 1)
+    unmount()
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(vi.getTimerCount()).toBe(initial)
   })
 
   it('continues after acknowledgement and resets the budget on workout restart', () => {

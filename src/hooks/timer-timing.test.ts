@@ -7,43 +7,21 @@ import { TimerPhase, TimerState } from '@/lib/enums'
 import { useTimer } from './useTimer'
 import { useWorkRestTimer } from './useWorkRestTimer'
 
-const frames = vi.hoisted(() => ({
-  nextId: 0,
-  callbacks: new Map<number, FrameRequestCallback>(),
-}))
-
-vi.mock('@/lib/timer/requestAnimationFramePolyfill', () => ({
-  requestAnimationFrame: (callback: FrameRequestCallback) => {
-    const id = ++frames.nextId
-    frames.callbacks.set(id, callback)
-    return id
-  },
-  cancelAnimationFrame: (id: number) => frames.callbacks.delete(id),
-}))
-
 function advance(ms: number) {
   act(() => {
     vi.advanceTimersByTime(ms)
-    const callbacks = [...frames.callbacks.values()]
-    frames.callbacks.clear()
-    callbacks.forEach((callback) => callback(performance.now()))
   })
 }
 
 describe('timer timing with a controlled clock', () => {
   beforeEach(() => {
-    frames.nextId = 0
-    frames.callbacks.clear()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
   })
 
   afterEach(() => {
     cleanup()
-    const pendingFrames = frames.callbacks.size
     const pendingTimeouts = vi.getTimerCount()
-    frames.callbacks.clear()
     vi.useRealTimers()
-    expect(pendingFrames).toBe(0)
     expect(pendingTimeouts).toBe(0)
   })
 

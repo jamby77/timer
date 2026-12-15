@@ -1,4 +1,3 @@
-import cueSamples from './cue-samples.json'
 import { AudioContextState, SoundFrequencyHz, SoundWaveform } from './enums'
 
 type SampleCue = 'countdown' | 'start' | 'finish' | 'warning'
@@ -43,6 +42,8 @@ export class SoundEngine {
   private readonly sampleBuffers = new Map<SampleCue, AudioBuffer>()
   private previousSession: { session: BrowserAudioSession; type: string } | null = null
 
+  private samples?: typeof import('./cue-samples.json')
+  private sampleReadiness?: Promise<void>
   private enabled = true
   private volume = 0.7
 
@@ -66,6 +67,7 @@ export class SoundEngine {
 
     try {
       const { ctx, masterGain } = this.ensureContext()
+      const loading = this.preloadSamples()
       if (ctx.state === AudioContextState.Suspended) {
         await ctx.resume()
       }
@@ -79,13 +81,34 @@ export class SoundEngine {
       osc.start(startTime)
       osc.stop(startTime + 0.01)
 
+      if (loading) await loading
       return ctx.state === AudioContextState.Running
     } catch {
       return false
     }
   }
 
+  private preloadSamples() {
+    if (this.samples || !this.isSupported()) return
+    this.sampleReadiness ??= new Promise<void>((resolve) => {
+      const timeout = setTimeout(resolve, 250)
+      void import('./cue-samples.json')
+        .then(({ default: samples }) => {
+          this.samples = samples
+        })
+        .catch(() => {
+          this.sampleReadiness = undefined
+        })
+        .finally(() => {
+          clearTimeout(timeout)
+          resolve()
+        })
+    })
+    return this.sampleReadiness
+  }
+
   public setEnabled(enabled: boolean): void {
+    if (enabled) this.preloadSamples()
     this.enabled = enabled
     this.updateMasterGain()
   }
@@ -98,6 +121,18 @@ export class SoundEngine {
   public playSampleCue(cue: SampleCue, gain: number): void {
     const { ctx, masterGain } = this
     if (!this.enabled || !ctx || !masterGain || ctx.state !== AudioContextState.Running) return
+
+    const cueSamples = this.samples
+    if (!cueSamples) {
+      const frequencies = {
+        countdown: SoundFrequencyHz.CountdownBeep,
+        start: SoundFrequencyHz.StartBeep,
+        finish: SoundFrequencyHz.FinishBeep,
+        warning: SoundFrequencyHz.Click,
+      }
+      this.playTone({ frequencyHz: frequencies[cue], durationMs: cue === 'finish' ? 850 : 180, gain })
+      return
+    }
 
     let buffer = this.sampleBuffers.get(cue)
     if (!buffer) {

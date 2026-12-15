@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Share } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -46,46 +46,30 @@ interface StyleCardProps {
 
 const StyleCard = ({ style, onSelect, onStart }: StyleCardProps) => {
   const config = style.config
-  const [link, setLink] = useState<{ config: typeof config; url?: string; error?: string }>()
-  const [manualUrl, setManualUrl] = useState('')
-  useEffect(() => {
-    let active = true
-    createShareUrl(config, window.location.origin).then(
-      (url) => {
-        if (active) setLink({ config, url })
-      },
-      (error) => {
-        if (active)
-          setLink({
-            config,
-            error:
-              error instanceof Error && error.message === 'Timer too large to share by link'
-                ? error.message
-                : 'Could not share this timer.',
-          })
-      }
-    )
-    return () => {
-      active = false
-    }
-  }, [config])
+  const [manualLink, setManualLink] = useState<{ config: typeof config; url: string }>()
 
   async function share() {
-    if (!link || link.config !== config) return
-    if (!link.url) {
-      toast.error(link.error)
+    let url: string
+    try {
+      url = createShareUrl(config, window.location.origin)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message === 'Timer too large to share by link'
+          ? error.message
+          : 'Could not share this timer.'
+      )
       return
     }
     try {
       if (navigator.share) {
-        await navigator.share({ url: link.url })
+        await navigator.share({ url })
       } else {
-        await navigator.clipboard.writeText(link.url)
+        await navigator.clipboard.writeText(url)
         toast.success('Link copied')
       }
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
-      setManualUrl(link.url)
+      setManualLink({ config, url })
     }
   }
 
@@ -137,19 +121,18 @@ const StyleCard = ({ style, onSelect, onStart }: StyleCardProps) => {
             variant="outline"
             className="relative max-sm:min-h-11"
             onClick={share}
-            disabled={link?.config !== config}
           >
             <Share aria-hidden="true" />
             Share
           </Button>
         </CardAction>
-        {manualUrl && manualUrl === link?.url && (
+        {manualLink?.config === config && (
           <label className="relative mt-2 block text-sm">
             Copy link
             <input
               className="block h-11 w-full rounded-md border px-2"
               readOnly
-              value={manualUrl}
+              value={manualLink.url}
               onFocus={(event) => event.target.select()}
             />
           </label>

@@ -76,7 +76,7 @@ function payloadOf(url: string) {
 }
 describe('shared timer links', () => {
   it.each(examples)('round trips $type with its runnable settings', async (config) => {
-    const url = new URL(await createShareUrl(config, origin))
+    const url = new URL(createShareUrl(config, origin))
     expect(url.pathname).toBe('/share')
     expect(url.search).toBe('')
     const result = await readShareHash(url.hash)
@@ -90,7 +90,7 @@ describe('shared timer links', () => {
   })
 
   it('keeps phase order, repeats and nested settings without sharing local identifiers', async () => {
-    const url = await createShareUrl(complex, origin)
+    const url = createShareUrl(complex, origin)
     const result = await readShareHash(new URL(url).hash)
     expect(result.type).toBe(TimerType.COMPLEX)
     if (result.type !== TimerType.COMPLEX) throw Error()
@@ -137,11 +137,11 @@ describe('shared timer links', () => {
 
   it('bounds both the complete outgoing URL and decompressed input', async () => {
     const longOrigin = 'https://' + ('a'.repeat(50) + '.').repeat(37) + 'test'
-    await expect(createShareUrl(interval, longOrigin)).rejects.toThrow(
+    expect(() => createShareUrl(interval, longOrigin)).toThrow(
       'Timer too large to share by link'
     )
     const config = { ...interval, completionMessage: 'x'.repeat(100_000) }
-    await expect(createShareUrl(config, origin)).rejects.toThrow('Timer too large to share by link')
+    expect(() => createShareUrl(config, origin)).toThrow('Timer too large to share by link')
     await expect(readShareHash(hashOf({ v: 1, config }))).rejects.toThrow()
     await expect(readShareHash('#timer=' + 'A'.repeat(2000))).rejects.toThrow()
   })
