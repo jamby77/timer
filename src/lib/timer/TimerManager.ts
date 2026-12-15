@@ -1,6 +1,6 @@
 import { StepState } from '@/lib/enums'
 
-import { cancelAnimationFrame, requestAnimationFrame } from './requestAnimationFramePolyfill'
+import { TickScheduler } from './TickScheduler'
 
 // Re-export StepState for backward compatibility
 export { StepState }
@@ -36,7 +36,7 @@ export class TimerManager {
   private currentStepIndex: number = 0
   private currentRepeat: number = 0
   private readonly totalRepeats: number = 0
-  private frame: number | null = null
+  private readonly scheduler = new TickScheduler(() => this.tick())
   private stepEndsAt = 0
   private pausedRemaining: number | null = null
   private lastTickAt = 0
@@ -70,7 +70,7 @@ export class TimerManager {
       step.onStepStateChange?.(StepState.Resume, { step, index: this.currentStepIndex, elapsed: 0 })
     }
     this.lastTickAt = now
-    this.frame = requestAnimationFrame(this.tick)
+    this.scheduler.schedule(Math.min(this.stepEndsAt, now + 100))
   }
 
   public resumeFrom(index: number, remaining: number, overdueMs = 0): void {
@@ -92,7 +92,7 @@ export class TimerManager {
 
     this.pausedRemaining = this.stepEndsAt - now
     const elapsed = step.duration - this.pausedRemaining
-    this.stopFrames()
+    this.stopTicks()
     this.onStepTick?.(this.pausedRemaining, elapsed, step)
     step.onStepStateChange?.(StepState.Pause, { step, index: this.currentStepIndex, elapsed })
     return true
@@ -108,6 +108,7 @@ export class TimerManager {
     step.onStepStateChange?.(StepState.Skip, { step, index: this.currentStepIndex, elapsed })
     this.advanceToNextStep(now)
     this.update(now)
+    if (this.isSequenceRunning) this.scheduler.schedule(this.stepEndsAt)
   }
 
   public stop(): void {
@@ -125,7 +126,7 @@ export class TimerManager {
   }
 
   public reset(): void {
-    this.stopFrames()
+    this.stopTicks()
     this.pausedRemaining = null
     this.currentStepIndex = 0
     this.currentRepeat = 0
@@ -182,9 +183,8 @@ export class TimerManager {
   }
 
   private tick = (): void => {
-    this.frame = null
     this.update(Date.now())
-    if (this.isSequenceRunning) this.frame = requestAnimationFrame(this.tick)
+    if (this.isSequenceRunning) this.scheduler.schedule(this.stepEndsAt)
   }
 
   private update(now: number, notifyCompletion = true): void {
@@ -215,7 +215,7 @@ export class TimerManager {
       this.currentStepIndex = 0
       this.currentRepeat++
       if (this.totalRepeats > 0 && this.currentRepeat >= this.totalRepeats) {
-        this.stopFrames()
+        this.stopTicks()
         if (notifyCompletion) this.onSequenceComplete?.(startsAt)
         return
       }
@@ -224,10 +224,9 @@ export class TimerManager {
     this.lastTickAt = startsAt
   }
 
-  private stopFrames(): void {
+  private stopTicks(): void {
     this.isSequenceRunning = false
-    if (this.frame !== null) cancelAnimationFrame(this.frame)
-    this.frame = null
+    this.scheduler.cancel()
   }
 }
 

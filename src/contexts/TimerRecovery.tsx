@@ -108,12 +108,20 @@ function hasRun(value: Progress) {
   )
 }
 
+function recoverySignature(config: AnyTimerConfig) {
+  return JSON.stringify(config, (key, value) =>
+    key === 'createdAt' || key === 'lastUsed' ? undefined : value
+  )
+}
+
 function read(key: string, config: AnyTimerConfig, signature: string) {
   try {
     const raw = sessionStorage.getItem(key)
     if (!raw) return
     const record = JSON.parse(raw)
-    if (record?.signature !== signature) return
+    if (record?.signature !== signature) {
+      if (recoverySignature(JSON.parse(record.signature)) !== signature) return
+    }
     const value = progress.parse(record.progress)
     if (
       hasRun(value) &&
@@ -133,7 +141,7 @@ export function TimerRecovery({
   children: ReactNode
 }) {
   const key = 'timer-recovery-v1:' + config.id
-  const [signature] = useState(() => JSON.stringify(config))
+  const [signature] = useState(() => recoverySignature(config))
   const [saved] = useState(() => read(key, config, signature))
   const [session, setSession] = useState<Session | null>(() => (saved ? null : new Session()))
 

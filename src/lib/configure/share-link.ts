@@ -1,3 +1,4 @@
+import { gzipSync } from 'fflate'
 import { z } from 'zod'
 
 import type { AnyTimerConfig } from '@/types/configure'
@@ -119,12 +120,11 @@ function canonicalConfig(config: z.output<typeof definition>): AnyTimerConfig {
   return { ...config, id: 'shared', phases, repeatGroups }
 }
 
-export async function createShareUrl(config: AnyTimerConfig, origin: string): Promise<string> {
+export function createShareUrl(config: AnyTimerConfig, origin: string): string {
   const canonical = canonicalConfig(definition.parse(config))
-  const payload = new Blob([JSON.stringify({ v: 1, config: canonical })])
-  if (payload.size > maxDecodedBytes) throw new Error(tooLarge)
-  const compressed = payload.stream().pipeThrough(new CompressionStream('gzip'))
-  const bytes = new Uint8Array(await new Response(compressed).arrayBuffer())
+  const payload = new TextEncoder().encode(JSON.stringify({ v: 1, config: canonical }))
+  if (payload.length > maxDecodedBytes) throw new Error(tooLarge)
+  const bytes = gzipSync(payload, { mtime: 0 })
   if (bytes.length > maxUrlLength) throw new Error(tooLarge)
   const encoded = btoa(String.fromCharCode(...bytes))
     .replaceAll('+', '-')

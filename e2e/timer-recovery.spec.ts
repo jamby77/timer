@@ -281,3 +281,19 @@ test('reloading after the last Work/Rest round carries excess time into the next
   await expect(page.locator('[data-slot=card-header]')).toContainText('Phase 2/2')
   await expect(page.locator('[data-slot=card-content]')).toContainText('00:07')
 })
+
+test('opening the same preset in another tab preserves recovery', async ({ page, context }) => {
+  const openPreset = async (tab: typeof page) => {
+    await tab.goto('/configure?tab=presets')
+    await tab.getByRole('group', { name: 'Tabata', exact: true })
+      .getByRole('button', { name: 'Start', exact: true }).tap()
+    await expect(tab.getByRole('button', { name: 'Start intervals', exact: true })).toBeVisible()
+  }
+  await openPreset(page)
+  await page.getByRole('button', { name: 'Start intervals', exact: true }).tap()
+  await expect(page.getByText('Get ready', { exact: true })).toBeVisible()
+  await openPreset(await context.newPage())
+  await page.reload()
+  await page.getByRole('button', { name: 'Resume', exact: true }).tap({ timeout: 3000 })
+  await expect(page.getByText('Get ready', { exact: true })).toBeVisible()
+})
