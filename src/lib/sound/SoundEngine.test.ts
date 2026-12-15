@@ -43,3 +43,38 @@ describe('SoundEngine initialization fallback', () => {
     expect(() => engine.playSampleCue('finish', 1)).not.toThrow()
   })
 })
+
+it.each(['loaded', 'stalled'])('bounds the first start wait for a %s sample import', async mode => {
+  vi.useFakeTimers()
+  const load = Promise.withResolvers<typeof import('./cue-samples.json')>()
+  vi.doMock('./cue-samples.json', () => load.promise)
+  vi.stubGlobal('window', {
+    AudioContext: class {
+      state = 'running'
+      createGain() {
+        return { gain: { setValueAtTime: vi.fn() }, connect: vi.fn() }
+      }
+      createOscillator() {
+        return { connect: vi.fn(), start: vi.fn(), stop: vi.fn() }
+      }
+    },
+  })
+  try {
+    const { SoundEngine } = await import('./SoundEngine')
+    const engine = SoundEngine.getInstance()
+    engine.setEnabled(true)
+    const ready = vi.fn()
+    const init = engine.init().then(ready)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(ready).not.toHaveBeenCalled()
+    if (mode === 'stalled') await vi.advanceTimersByTimeAsync(250)
+    else load.resolve(await vi.importActual<typeof import('./cue-samples.json')>('./cue-samples.json'))
+    await init
+    expect(ready).toHaveBeenCalledWith(true)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    load.resolve(await vi.importActual<typeof import('./cue-samples.json')>('./cue-samples.json'))
+    vi.doUnmock('./cue-samples.json')
+    vi.useRealTimers()
+  }
+})
